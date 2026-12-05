@@ -149,9 +149,26 @@ export function crossCards(w: number, h: number, n = 3): THREE.BufferGeometry {
 
 /** Adaugă vântul în shader (vârfurile urcă proporțional cu înălțimea). */
 export const windUniform = { value: 0 };
-export function addWind(mat: THREE.Material, strength: number, upNormals = false) {
+/** Umbra coaptă de sub coroane (o setează lumea 3D), folosită de plantele mici. */
+export const aoUniform: { value: THREE.Texture | null } = { value: null };
+export const AO_SIZE = 400;
+
+export function addWind(mat: THREE.Material, strength: number, upNormals = false, shade = false) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = windUniform;
+    if (shade) {
+      sh.uniforms.uAO = aoUniform;
+      sh.vertexShader = 'uniform sampler2D uAO;\nvarying float vAO;\n' + sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vAO = texture2D(uAO, vec2(instanceMatrix[3].x / ${AO_SIZE.toFixed(1)}, 1.0 - instanceMatrix[3].z / ${AO_SIZE.toFixed(1)})).r;
+        #else
+          vAO = 1.0;
+        #endif`,
+      );
+      sh.fragmentShader = 'varying float vAO;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.4 + 0.6 * vAO;');
+    }
     // plantele din planuri: normala rămâne în sus pe ambele fețe
     if (upNormals) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '').replace('normal = normal * faceDirection;', ''));
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
@@ -165,5 +182,5 @@ export function addWind(mat: THREE.Material, strength: number, upNormals = false
       #endif`,
     );
   };
-  mat.customProgramCacheKey = () => 'wind' + strength + (upNormals ? 'u' : '');
+  mat.customProgramCacheKey = () => 'wind' + strength + (upNormals ? 'u' : '') + (shade ? 's' : '');
 }

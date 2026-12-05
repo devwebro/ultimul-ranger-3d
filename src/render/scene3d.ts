@@ -7,6 +7,7 @@ import { VEH } from '../game/vehicles';
 import type { World } from '../world/gen';
 import { M } from '../world/terrain';
 import { Fx, v3 } from './fx3d';
+import { Post } from './post';
 import { windUniform } from './geo';
 import { charModel, pickupModel, propModel, vehicleModel, type CharModel, type PropModel, type VehModel } from './models';
 import * as TX from './tex';
@@ -86,6 +87,9 @@ export class Renderer3D {
   private fpsN = 0;
   drawCalls = 0;
   tris = 0;
+  post: Post | null = null;
+  qualityName: keyof typeof QUALITY;
+  private hurt = 0;
 
   constructor(canvas: HTMLCanvasElement, public world: World, quality: keyof typeof QUALITY) {
     this.q = QUALITY[quality];
@@ -133,16 +137,35 @@ export class Renderer3D {
         uSun: { value: new THREE.Vector3(0, 1, 0) },
         uSunCol: { value: new THREE.Color() },
         uNight: { value: 0 },
+        uTime: { value: 0 },
+        uCloud: { value: 0.5 },
+        uCloudCol: { value: new THREE.Color(1, 1, 1) },
       },
       vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: `
-        uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uNight; varying vec3 vD;
+        uniform vec3 uZen, uHor, uSun, uSunCol, uCloudCol; uniform float uNight, uTime, uCloud; varying vec3 vD;
+        float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+        float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += vn(p) * a; p *= 2.07; a *= 0.5; } return s; }
         void main(){
-          float h = clamp(vD.y, -0.2, 1.0);
+          vec3 d = normalize(vD);
+          float h = clamp(d.y, -0.2, 1.0);
           vec3 c = mix(uHor, uZen, pow(max(h, 0.0), 0.55));
-          float s = max(dot(normalize(vD), normalize(uSun)), 0.0);
-          c += uSunCol * (pow(s, 900.0) * (uNight > 0.5 ? 0.6 : 3.0) + pow(s, 12.0) * 0.25 * (1.0 - uNight * 0.7));
-          if (vD.y < 0.0) c = mix(c, uHor * 0.6, clamp(-vD.y * 4.0, 0.0, 1.0));
+          float s = max(dot(d, normalize(uSun)), 0.0);
+          c += uSunCol * (pow(s, 900.0) * (uNight > 0.5 ? 0.6 : 3.0) + pow(s, 12.0) * 0.25 * (1.0 - uNight * 0.7) + pow(s, 3.0) * 0.12 * (1.0 - uNight));
+          // nori: zgomot proiectat pe un plan înalt, mișcat de vânt
+          if (d.y > 0.0) {
+            vec2 cp = d.xz / (d.y + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.004);
+            float n = fbm(cp);
+            float cov = smoothstep(1.0 - uCloud, 1.15 - uCloud * 0.5, n);
+            float shade = fbm(cp + vec2(0.35, 0.2));
+            vec3 cc = mix(uCloudCol, uCloudCol * 0.55, smoothstep(0.35, 0.75, shade));
+            cc += uSunCol * pow(s, 6.0) * 0.6 * (1.0 - uNight);
+            float fade = smoothstep(0.0, 0.18, d.y);
+            c = mix(c, cc, cov * fade * 0.92);
+          }
+          if (d.y < 0.0) c = mix(c, uHor * 0.6, clamp(-d.y * 4.0, 0.0, 1.0));
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -177,7 +200,18 @@ export class Renderer3D {
       this.dyn.add(c);
       this.charges.push(c);
     }
+    this.qualityName = quality;
+    this.renderer.info.autoReset = false;
+    this.makePost();
     this.resize();
+  }
+
+  private makePost() {
+    if (this.post) {
+      this.post.composer.dispose();
+      this.post = null;
+    }
+    if (this.q.post) this.post = new Post(this.renderer, this.scene, this.camera, this.vm.scene, this.vm.camera, this.q.msaa);
   }
 
   resize() {
@@ -187,13 +221,16 @@ export class Renderer3D {
     this.camera.aspect = this.w / this.h;
     this.camera.updateProjectionMatrix();
     this.vm.resize(this.w / this.h);
+    this.post?.setSize(this.w, this.h, Math.min(window.devicePixelRatio || 1, this.q.pixel));
     this.fx.setScale(this.h * Math.min(window.devicePixelRatio || 1, this.q.pixel), this.camera.fov);
   }
 
   setQuality(name: keyof typeof QUALITY) {
     this.q = QUALITY[name];
     this.world3d.q = this.q;
+    this.qualityName = name;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.q.pixel));
+    this.makePost();
     this.resize();
   }
 
@@ -227,6 +264,10 @@ export class Renderer3D {
     this.skyMat.uniforms.uSun.value.copy(sd);
     this.skyMat.uniforms.uSunCol.value.setHex(d.sun);
     this.skyMat.uniforms.uNight.value = d.night;
+    const cloudCol: Record<TimeOfDay, number> = { day: 0xf4f6f6, dusk: 0xe8a07a, night: 0x2a3448, dawn: 0xf0c0b0 };
+    this.skyMat.uniforms.uCloudCol.value.setHex(cloudCol[tod]);
+    if (rain) this.skyMat.uniforms.uCloudCol.value.multiplyScalar(0.55);
+    this.skyMat.uniforms.uCloud.value = rain ? 0.95 : tod === 'day' ? 0.45 : 0.55;
     this.stars.visible = tod === 'night' && !rain;
     const wm = this.world3d.waterMat.uniforms;
     wm.uSunDir.value.copy(sd);
@@ -236,6 +277,14 @@ export class Renderer3D {
     wm.uShallow.value.setHex(0x3c8f86).multiplyScalar(0.25 + 0.75 * (1 - d.night * 0.8));
     this.vm.setLight(new THREE.Color(d.hemiSky), new THREE.Color(d.hemiGround), d.hemiI * 1.1, new THREE.Color(d.sun), d.sunI * 0.7);
     this.fx.setRain(rain, this.scene);
+    if (this.post) {
+      const u = this.post.grade.uniforms;
+      const tint: Record<TimeOfDay, [number, number, number]> = { day: [1.02, 1.0, 0.96], dusk: [1.06, 0.97, 0.9], night: [0.9, 0.97, 1.1], dawn: [1.04, 0.98, 0.96] };
+      (u.uTint.value as THREE.Vector3).set(...tint[tod]);
+      u.uSat.value = rain ? 0.92 : tod === 'night' ? 0.95 : 1.1;
+      u.uVig.value = tod === 'night' ? 0.45 : 0.32;
+      this.post.bloom.strength = tod === 'night' ? 0.55 : tod === 'day' ? 0.3 : 0.45;
+    }
   }
 
   // ---------- jocul ----------
@@ -498,7 +547,7 @@ export class Renderer3D {
       if (m.wreck) m.wreck.visible = !q.alive;
       if (m.bulb) {
         m.bulb.visible = q.alive && q.powered;
-        (m.bulb.material as THREE.MeshBasicMaterial).color.setHex(lit ? 0xffe8b0 : 0x8a8470);
+        (m.bulb.material as THREE.MeshBasicMaterial).color.setHex(lit ? 0xffe8b0 : 0x8a8470).multiplyScalar(lit ? 4 : 1);
         if (lit && q.alive && q.powered) lightCands.push({ p: m.root.position.clone().add(new THREE.Vector3(0.7, 4, 0)), d, i: 11, c: 0xffd08a });
       }
       if (m.rotor) m.rotor.rotation.y += 0.002;
@@ -714,6 +763,7 @@ export class Renderer3D {
     const cam = this.camera;
     windUniform.value = t;
     this.world3d.waterMat.uniforms.uTime.value = t;
+    this.skyMat.uniforms.uTime.value = t;
     if (g) {
       this.syncVehicles(g, t);
       this.syncEnemies(g, dt, cam.position);
@@ -735,16 +785,25 @@ export class Renderer3D {
     this.fx.update(dt, g, cam);
     if (g && showVm) this.vm.update(g, dt, t);
     const r = this.renderer;
-    r.autoClear = true;
-    r.render(this.scene, cam);
+    r.info.reset();
+    const vmOn = !!g && showVm && !g.player.vehicle && !g.player.dead;
+    if (this.post) {
+      const p = g?.player;
+      this.hurt += ((p && !p.dead && (p.hurtT > 0 || p.hp < 30) ? 0.25 : 0) - this.hurt) * Math.min(1, dt * 6);
+      this.post.grade.uniforms.uHurt.value = this.hurt;
+      this.post.render(vmOn, t);
+    } else {
+      r.autoClear = true;
+      r.render(this.scene, cam);
+      if (vmOn) {
+        r.autoClear = false;
+        r.clearDepth();
+        r.render(this.vm.scene, this.vm.camera);
+        r.autoClear = true;
+      }
+    }
     this.drawCalls = r.info.render.calls;
     this.tris = r.info.render.triangles;
-    if (g && showVm && !g.player.vehicle && !g.player.dead) {
-      r.autoClear = false;
-      r.clearDepth();
-      r.render(this.vm.scene, this.vm.camera);
-      r.autoClear = true;
-    }
     this.fpsAcc += dt;
     this.fpsN++;
     if (this.fpsAcc >= 0.5) {

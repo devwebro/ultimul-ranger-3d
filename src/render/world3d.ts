@@ -3,7 +3,7 @@ import { hash2 } from '../core/rng';
 import type { Building, World } from '../world/gen';
 import { DECK, M } from '../world/terrain';
 import { MAP, T, TILE } from '../world/tiles';
-import { addWind, box, crossCards, cyl, gableRoof, lumpy, merge, paintGeo, worldUV } from './geo';
+import { addWind, aoUniform, box, crossCards, cyl, gableRoof, lumpy, merge, paintGeo, worldUV } from './geo';
 import * as TX from './tex';
 
 /** O dală are 2 m. */
@@ -22,12 +22,15 @@ export interface Quality {
   pixel: number;
   /** distanța de la care copacii trec pe modelul simplu */
   lod: number;
+  /** post-procesare (bloom, culori) și eșantioane MSAA */
+  post: boolean;
+  msaa: number;
 }
 
 export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
-  low: { grass: 38, bush: 80, density: 0.5, shadows: 1024, pixel: 0.8, lod: 25 },
-  medium: { grass: 55, bush: 110, density: 0.8, shadows: 2048, pixel: 1, lod: 50 },
-  high: { grass: 75, bush: 160, density: 1, shadows: 2048, pixel: 1.5, lod: 90 },
+  low: { grass: 38, bush: 80, density: 0.5, shadows: 1024, pixel: 0.8, lod: 25, post: false, msaa: 0 },
+  medium: { grass: 55, bush: 110, density: 0.8, shadows: 2048, pixel: 1, lod: 50, post: true, msaa: 2 },
+  high: { grass: 75, bush: 160, density: 1, shadows: 2048, pixel: 1.5, lod: 90, post: true, msaa: 4 },
 };
 
 interface Chunk {
@@ -48,6 +51,8 @@ export class World3D {
   group = new THREE.Group();
   terrainMat: THREE.MeshLambertMaterial;
   water: THREE.Mesh;
+  /** umbra de sub coroane, folosită și de vegetație */
+  ao!: THREE.Texture;
   waterMat: THREE.ShaderMaterial;
   private chunks: Chunk[] = [];
   q: Quality;
@@ -69,25 +74,57 @@ export class World3D {
 
   private buildTerrain(): THREE.MeshLambertMaterial {
     const hf = this.w.hf;
-    const mapTex = TX.mapTexture(this.w);
     const detail = TX.detailTexture();
-    const mat = new THREE.MeshLambertMaterial({ map: mapTex });
+    const ground = TX.groundArray();
+    const layers = TX.layerIdTexture(this.w);
+    const marks = TX.markingsTexture(this.w);
+    this.ao = TX.aoTexture(this.w);
+    aoUniform.value = this.ao;
+    const ao = this.ao;
+    const rockL = TX.GROUND_LAYERS.indexOf('rock').toFixed(1);
+    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uDetail = { value: detail };
+      sh.uniforms.uGround = { value: ground };
+      sh.uniforms.uLayer = { value: layers };
+      sh.uniforms.uMarks = { value: marks };
+      sh.uniforms.uAO = { value: ao };
       sh.vertexShader = 'varying vec3 vWP;\nvarying vec3 vWN;\n' + sh.vertexShader.replace(
         '#include <worldpos_vertex>',
         '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);',
       );
-      sh.fragmentShader = 'uniform sampler2D uDetail;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader.replace(
+      sh.fragmentShader = `uniform sampler2D uDetail;
+        uniform highp sampler2DArray uGround;
+        uniform sampler2D uLayer;
+        uniform sampler2D uMarks;
+        uniform sampler2D uAO;
+        varying vec3 vWP;
+        varying vec3 vWN;
+        float layerAt(vec2 t) { return floor(texture2D(uLayer, (t + 0.5) / ${MAP.toFixed(1)}).r * 255.0 + 0.5); }
+        ` + sh.fragmentShader.replace(
         '#include <map_fragment>',
-        `#include <map_fragment>
-        float dA = texture2D(uDetail, vWP.xz * 0.21).r;
-        float dB = texture2D(uDetail, vWP.xz * 0.043).r;
-        diffuseColor.rgb *= (dA * 0.55 + dB * 0.45) * 2.25;
-        float steep = 1.0 - smoothstep(0.62, 0.86, vWN.y);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.14, 0.11) * (0.7 + dA * 0.8), steep * 0.75);
+        `vec2 dn = texture2D(uDetail, vWP.xz * 0.093).rg - 0.5;
+        vec2 tc = vWP.xz / ${TM.toFixed(1)} - 0.5 + dn * 0.85;
+        vec2 i0 = floor(tc);
+        vec2 f = smoothstep(0.18, 0.82, tc - i0);
+        vec2 guv = vWP.xz * 0.31;
+        vec3 c00 = texture(uGround, vec3(guv, layerAt(i0))).rgb;
+        vec3 c10 = texture(uGround, vec3(guv, layerAt(i0 + vec2(1.0, 0.0)))).rgb;
+        vec3 c01 = texture(uGround, vec3(guv, layerAt(i0 + vec2(0.0, 1.0)))).rgb;
+        vec3 c11 = texture(uGround, vec3(guv, layerAt(i0 + vec2(1.0, 1.0)))).rgb;
+        vec3 gcol = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+        float macro = texture2D(uDetail, vWP.xz * 0.017).r;
+        gcol *= 0.78 + macro * 0.5;
+        float steep = 1.0 - smoothstep(0.6, 0.85, vWN.y);
+        gcol = mix(gcol, texture(uGround, vec3(vec2(vWP.x + vWP.z, vWP.y) * 0.25, ${rockL})).rgb, steep);
+        vec2 muv = vec2(vWP.x / ${(MAP * TM).toFixed(1)}, 1.0 - vWP.z / ${(MAP * TM).toFixed(1)});
+        vec4 mk = texture2D(uMarks, muv);
+        gcol = mix(gcol, mk.rgb, mk.a);
+        float occ = texture2D(uAO, muv).r;
+        gcol *= 0.3 + 0.7 * occ;
         float wet = 1.0 - smoothstep(-0.2, 0.45, vWP.y);
-        diffuseColor.rgb *= 1.0 - wet * 0.35;`,
+        gcol *= 1.0 - wet * 0.4;
+        diffuseColor.rgb *= gcol;`,
       );
     };
     const V = MAP + 1;
@@ -128,7 +165,6 @@ export class World3D {
       m.receiveShadow = true;
       this.group.add(m);
     }
-    mapTex.flipY = true;
     // fustă de jur împrejur (fundul mării)
     const skirt = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: C(0x2a4a48) }));
     skirt.position.set(MAP, -3.4, MAP);
@@ -160,6 +196,7 @@ export class World3D {
         {
           uTime: { value: 0 },
           uDepth: { value: null },
+          uNormal: { value: null },
           uDeep: { value: new THREE.Color(0x0d3c44) },
           uShallow: { value: new THREE.Color(0x3c8f86) },
           uSky: { value: new THREE.Color(0x9cc4cf) },
@@ -181,6 +218,7 @@ export class World3D {
       fragmentShader: `
         uniform float uTime;
         uniform sampler2D uDepth;
+        uniform sampler2D uNormal;
         uniform vec3 uDeep, uShallow, uSky, uSunDir, uSunCol;
         uniform float uMap;
         varying vec3 vW;
@@ -191,10 +229,10 @@ export class World3D {
           vec2 uv = p / uMap;
           float depth = 1.0;
           if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) depth = texture2D(uDepth, vec2(uv.x, uv.y)).r;
-          vec3 n = normalize(vec3(
-            cos(p.x * 0.9 + t * 1.4) * 0.07 + cos(p.x * 2.3 - p.y * 1.7 + t * 2.1) * 0.05 + cos((p.x + p.y) * 4.7 + t * 3.1) * 0.03,
-            1.0,
-            cos(p.y * 1.1 + t * 1.2) * 0.07 + cos(p.y * 2.7 + p.x * 1.3 + t * 1.8) * 0.05 + cos((p.x - p.y) * 4.1 + t * 2.7) * 0.03));
+          vec3 n1 = texture2D(uNormal, p * 0.045 + vec2(t * 0.011, t * 0.007)).xyz * 2.0 - 1.0;
+          vec3 n2 = texture2D(uNormal, p * 0.11 - vec2(t * 0.009, -t * 0.014)).xyz * 2.0 - 1.0;
+          vec3 n3 = texture2D(uNormal, p * 0.012 + vec2(t * 0.003, 0.0)).xyz * 2.0 - 1.0;
+          vec3 n = normalize(vec3(n1.x + n2.x * 0.7 + n3.x * 1.2, 2.6, n1.y + n2.y * 0.7 + n3.y * 1.2));
           vec3 V = normalize(cameraPosition - vW);
           float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0);
           vec3 base = mix(uShallow, uDeep, smoothstep(0.05, 0.85, depth));
@@ -213,6 +251,7 @@ export class World3D {
         }`,
     });
     mat.uniforms.uDepth.value = depthTex;
+    mat.uniforms.uNormal.value = TX.waterNormalTexture();
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), mat);
     mesh.position.set(MAP, 0, MAP);
     mesh.renderOrder = 2;
@@ -426,9 +465,15 @@ export class World3D {
     const hf = w.hf;
     const q = this.q;
     // geometrii
-    const broad = [this.broadTree(0), this.broadTree(1)];
-    const broadLo = [this.broadTree(0, 0), this.broadTree(1, 0)];
+    const broad = [this.broadTree(0, 'core'), this.broadTree(1, 'core')];
+    const broadLo = [this.broadTree(0, 'lo'), this.broadTree(1, 'lo')];
+    const cards = [this.broadCards(0), this.broadCards(1)];
     const palm = this.palmTree();
+    const fronds = this.palmFronds();
+    const cardMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: TX.leafCardTexture(), alphaTest: 0.45, side: THREE.DoubleSide });
+    addWind(cardMat, 0.014, true);
+    const frondMat = new THREE.MeshLambertMaterial({ map: TX.frondTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
+    addWind(frondMat, 0.03);
     const bush = this.bushGeo();
     const rock = this.rockGeo();
     const grass = crossCards(1.3, 1.05, 3);
@@ -441,17 +486,17 @@ export class World3D {
     const palmMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     addWind(palmMat, 0.02);
     const bushMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: leafTex, flatShading: true });
-    addWind(bushMat, 0.03);
+    addWind(bushMat, 0.03, false, true);
     const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, map: TX.detailTexture() });
     rockMat.color.setScalar(2.1);
     const grassMat = new THREE.MeshLambertMaterial({ map: TX.grassTexture([112, 138, 58], true), alphaTest: 0.45, side: THREE.DoubleSide });
-    addWind(grassMat, 0.09, true);
+    addWind(grassMat, 0.09, true, true);
     const tuftMat = new THREE.MeshLambertMaterial({ map: TX.grassTexture([104, 132, 56]), alphaTest: 0.45, side: THREE.DoubleSide });
-    addWind(tuftMat, 0.1, true);
+    addWind(tuftMat, 0.1, true, true);
     const fernMat = new THREE.MeshLambertMaterial({ map: TX.fernTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
-    addWind(fernMat, 0.06, true);
+    addWind(fernMat, 0.06, true, true);
     const cropMat = new THREE.MeshLambertMaterial({ map: TX.grassTexture([150, 150, 60], true), alphaTest: 0.45, side: THREE.DoubleSide });
-    addWind(cropMat, 0.07, true);
+    addWind(cropMat, 0.07, true, true);
 
     type Inst = { x: number; y: number; z: number; s: number; sy: number; r: number; c: number };
     const lists = () => ({
@@ -574,8 +619,20 @@ export class World3D {
         const big = key === 'broad0' || key === 'broad1' || key === 'palm' || key === 'rock';
         im.castShadow = big || key === 'bush';
         im.receiveShadow = true;
+        const twin = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean) => {
+          const o = new THREE.InstancedMesh(geo, mat, arr.length);
+          o.instanceMatrix.copy(im.instanceMatrix);
+          if (im.instanceColor) o.instanceColor = new THREE.InstancedBufferAttribute(im.instanceColor.array.slice() as Float32Array, 3);
+          o.computeBoundingSphere();
+          o.castShadow = shadow;
+          o.receiveShadow = true;
+          this.group.add(o);
+          return o;
+        };
+        if (key === 'palm') ch.trees.push(twin(fronds, frondMat, true));
         if (key === 'broad0' || key === 'broad1') {
           ch.hi.push(im);
+          ch.hi.push(twin(cards[key === 'broad0' ? 0 : 1], cardMat, false));
           const lo = new THREE.InstancedMesh(broadLo[key === 'broad0' ? 0 : 1], treeMat, arr.length);
           lo.instanceMatrix.copy(im.instanceMatrix);
           if (im.instanceColor) lo.instanceColor = new THREE.InstancedBufferAttribute(im.instanceColor.array.slice() as Float32Array, 3);
@@ -593,91 +650,170 @@ export class World3D {
     }
   }
 
-  private broadTree(v: number, detail = 1): THREE.BufferGeometry {
-    const parts: THREE.BufferGeometry[] = [];
-    const trunkH = v ? 9 : 6.5;
-    const trunk = cyl(0, trunkH / 2, 0, 0.26, 0.42, trunkH, 7);
-    paintGeo(trunk, C(0x5a4a38), 0.2, 3);
-    parts.push(trunk);
-    // rădăcini
-    for (let i = 0; i < 4; i++) {
-      const r = box(0, 0.3, 0, 0.18, 0.7, 1.3, (i / 4) * Math.PI * 2 + 0.4);
-      r.translate(Math.cos((i / 4) * Math.PI * 2 + 0.4) * 0.4, 0, -Math.sin((i / 4) * Math.PI * 2 + 0.4) * 0.4);
-      paintGeo(r, C(0x4d3f30), 0.2, 4);
-      parts.push(r);
-    }
-    // crengi
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + v;
-      const br = cyl(0, 1.2, 0, 0.08, 0.14, 2.6, 5);
-      br.rotateZ(0.9);
-      br.rotateY(a);
-      br.translate(0, trunkH - 1.6, 0);
-      paintGeo(br, C(0x584634), 0.2, 5);
-      parts.push(br);
-    }
-    const greens = [0x2f5a26, 0x3a6a2a, 0x2a4f22, 0x45752e];
-    const blobs = v
+  private blobs(v: number, trunkH: number): number[][] {
+    return v
       ? [[0, trunkH + 1.2, 0, 3.2], [2.2, trunkH + 0.2, 0.6, 2.4], [-1.8, trunkH + 0.4, -1.2, 2.5], [0.4, trunkH + 0.3, 2.2, 2.2], [-0.6, trunkH + 2.6, -0.4, 2.1]]
       : [[0, trunkH + 0.9, 0, 2.6], [1.7, trunkH + 0.1, 0.4, 2.0], [-1.4, trunkH + 0.3, -0.9, 2.1], [0.2, trunkH + 2.0, 0.3, 1.8]];
+  }
+
+  /** Copac lat: lemnul și miezul coroanei (core) sau varianta simplă pentru departe (lo). */
+  private broadTree(v: number, mode: 'core' | 'lo'): THREE.BufferGeometry {
+    const parts: THREE.BufferGeometry[] = [];
+    const trunkH = v ? 9 : 6.5;
+    const trunk = cyl(0, trunkH / 2, 0, 0.26, 0.42, trunkH, mode === 'lo' ? 5 : 8);
+    paintGeo(trunk, C(0x5a4a38), 0.2, 3);
+    parts.push(trunk);
+    if (mode === 'core') {
+      for (let i = 0; i < 4; i++) {
+        const r = box(0, 0.3, 0, 0.18, 0.7, 1.3, (i / 4) * Math.PI * 2 + 0.4);
+        r.translate(Math.cos((i / 4) * Math.PI * 2 + 0.4) * 0.4, 0, -Math.sin((i / 4) * Math.PI * 2 + 0.4) * 0.4);
+        paintGeo(r, C(0x4d3f30), 0.2, 4);
+        parts.push(r);
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + v;
+        const br = cyl(0, 1.3, 0, 0.07, 0.14, 2.8, 5);
+        br.rotateZ(0.85);
+        br.rotateY(a);
+        br.translate(0, trunkH - 1.8 + (i % 2) * 0.6, 0);
+        paintGeo(br, C(0x584634), 0.2, 5);
+        parts.push(br);
+      }
+    }
+    const blobs = this.blobs(v, trunkH);
+    const greens = mode === 'core' ? [0x3a5e2a, 0x41682e, 0x355626, 0x47702f] : [0x2f5a26, 0x3a6a2a, 0x2a4f22, 0x45752e];
     blobs.forEach(([x, y, z, r], i) => {
-      const g = new THREE.IcosahedronGeometry(r, detail);
+      const g = new THREE.IcosahedronGeometry(r * (mode === 'core' ? 0.6 : 1), mode === 'core' ? 1 : 0);
       lumpy(g, 0.35, 10 + i + v * 7);
       g.scale(1, 0.72, 1);
       g.translate(x, y, z);
       paintGeo(g, C(greens[(i + v) % greens.length]), 0.25, 20 + i);
       parts.push(g);
+      // liane atârnate de la coroană
+      if (mode === 'core' && (v === 1 || i % 2 === 0)) {
+        for (let k = 0; k < 2; k++) {
+          const ang = hash2(i, k, 77 + v) * Math.PI * 2;
+          const L = 2.5 + hash2(i, k, 78 + v) * 4;
+          const vx = x + Math.cos(ang) * r * 0.6, vz = z + Math.sin(ang) * r * 0.6;
+          const vine = box(vx, y - r * 0.4 - L / 2, vz, 0.05, L, 0.05, ang);
+          paintGeo(vine, C(0x3a5a26), 0.2, 80 + k);
+          parts.push(vine);
+        }
+      }
     });
     return merge(parts, ['uv', 'color']);
   }
 
+  /** Frunzișul: planuri texturate cu frunze, așezate pe suprafața coroanei, cu normale rotunjite. */
+  private broadCards(v: number): THREE.BufferGeometry {
+    const trunkH = v ? 9 : 6.5;
+    const P: number[] = [], N: number[] = [], U: number[] = [], Cc: number[] = [];
+    const corner = [[-0.5, -0.5, 0, 0], [0.5, -0.5, 1, 0], [0.5, 0.5, 1, 1], [-0.5, -0.5, 0, 0], [0.5, 0.5, 1, 1], [-0.5, 0.5, 0, 1]];
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), tmp = new THREE.Vector3(), nrm = new THREE.Vector3();
+    let seed = 0;
+    for (const [bx, by, bz, r] of this.blobs(v, trunkH)) {
+      const n = Math.round(r * 7);
+      for (let i = 0; i < n; i++) {
+        seed++;
+        const h = (k: number) => hash2(seed, k, 300 + v * 17);
+        const u = h(1) * 2 - 1, th = h(2) * Math.PI * 2;
+        const rr = Math.sqrt(1 - u * u);
+        const d = 0.55 + h(3) * 0.45;
+        p.set(bx + Math.cos(th) * rr * r * d, by + u * r * 0.72 * d, bz + Math.sin(th) * rr * r * d);
+        e.set(h(4) * Math.PI, h(5) * Math.PI * 2, h(6) * Math.PI);
+        q.setFromEuler(e);
+        const size = r * (0.75 + h(7) * 0.45);
+        m.compose(p, q, new THREE.Vector3(size, size, size));
+        const lift = 0.55 + 0.45 * ((p.y - (by - r)) / (2 * r));
+        for (const [cx, cy, uu, vv] of corner) {
+          tmp.set(cx, cy, 0).applyMatrix4(m);
+          P.push(tmp.x, tmp.y, tmp.z);
+          nrm.set(tmp.x - bx, (tmp.y - by) * 1.3 + r * 0.4, tmp.z - bz).normalize();
+          N.push(nrm.x, nrm.y, nrm.z);
+          U.push(uu, vv);
+          const k = (0.62 + lift * 0.5) * (0.85 + h(8) * 0.3);
+          Cc.push(0.32 * k, 0.5 * k, 0.2 * k);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
+    return g;
+  }
+
+  private palmTop(): { x: number; y: number } {
+    return { x: 1.6, y: 8.5 };
+  }
+
   private palmTree(): THREE.BufferGeometry {
     const parts: THREE.BufferGeometry[] = [];
-    const segs = 7;
+    const segs = 8;
     let x = 0, y = 0;
     const H = 8.5;
     for (let i = 0; i < segs; i++) {
       const t0 = i / segs, t1 = (i + 1) / segs;
       const x1 = Math.pow(t1, 2) * 1.6, y1 = t1 * H;
       const len = Math.hypot(x1 - x, y1 - y);
-      const g = cyl(0, len / 2, 0, 0.2 - t1 * 0.06, 0.24 - t0 * 0.06, len, 6);
+      const g = cyl(0, len / 2, 0, 0.19 - t1 * 0.05, 0.24 - t0 * 0.05, len, 7);
       g.rotateZ(-Math.atan2(x1 - x, y1 - y));
       g.translate(x, y, 0);
       paintGeo(g, C(i % 2 ? 0x7a6650 : 0x6c5a46), 0.12, 30 + i);
       parts.push(g);
+      // inelele trunchiului
+      const ring = cyl(0, 0, 0, 0.25 - t1 * 0.05, 0.25 - t1 * 0.05, 0.08, 7);
+      ring.translate(x1, y1, 0);
+      paintGeo(ring, C(0x5a4a3a), 0.1, 50 + i);
+      parts.push(ring);
       x = x1;
       y = y1;
     }
-    // frunze lungi, arcuite
-    const N = 9;
-    for (let f = 0; f < N; f++) {
-      const a = (f / N) * Math.PI * 2 + 0.3;
-      const pos: number[] = [];
-      const L = 4.2, S = 6;
-      let px = 0, py = 0;
-      for (let s = 0; s < S; s++) {
-        const t0 = s / S, t1 = (s + 1) / S;
-        const nx = t1 * L, ny = Math.sin(t1 * 1.6) * 1.2 - t1 * t1 * 2.6;
-        const w0 = Math.sin(Math.max(0.15, t0) * Math.PI) * 0.55, w1 = Math.sin(Math.min(0.95, t1) * Math.PI) * 0.55;
-        pos.push(px, py, -w0, nx, ny, -w1, nx, ny, w1, px, py, -w0, nx, ny, w1, px, py, w0);
-        px = nx;
-        py = ny;
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.computeVertexNormals();
-      g.rotateY(a);
-      g.translate(x, y, 0);
-      paintGeo(g, C(f % 2 ? 0x4f7a2e : 0x5e8a34), 0.15, 40 + f);
-      parts.push(g);
-    }
-    for (let i = 0; i < 3; i++) {
-      const c = new THREE.IcosahedronGeometry(0.2, 0);
-      c.translate(x + Math.cos(i * 2.1) * 0.25, y - 0.3, Math.sin(i * 2.1) * 0.25);
-      paintGeo(c, C(0x4a3a22));
+    for (let i = 0; i < 4; i++) {
+      const c = new THREE.IcosahedronGeometry(0.17, 1);
+      c.translate(x + Math.cos(i * 1.6) * 0.25, y - 0.3, Math.sin(i * 1.6) * 0.25);
+      paintGeo(c, C(0x5a4422));
       parts.push(c);
     }
     return merge(parts, ['color']);
+  }
+
+  /** Frunzele palmierului, cu textura de foliole. */
+  private palmFronds(): THREE.BufferGeometry {
+    const top = this.palmTop();
+    const P: number[] = [], U: number[] = [];
+    const N = 11;
+    for (let f = 0; f < N; f++) {
+      const a = (f / N) * Math.PI * 2 + 0.3;
+      const L = 4.0 + hash2(f, 1, 610) * 1.2, S = 7;
+      const droop = 2.2 + hash2(f, 2, 610) * 1.4;
+      const tilt = hash2(f, 3, 610) * 0.6;
+      const pt = (t: number) => ({ x: t * L, y: Math.sin(t * 1.7) * (1.0 + tilt) - t * t * droop });
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const put = (lx: number, ly: number, lz: number, u: number, v: number) => {
+        P.push(top.x + lx * ca - lz * sa, top.y + ly, lx * sa + lz * ca);
+        U.push(u, v);
+      };
+      for (let s = 0; s < S; s++) {
+        const t0 = s / S, t1 = (s + 1) / S;
+        const p0 = pt(t0), p1 = pt(t1);
+        const w0 = Math.sin(Math.max(0.12, t0) * Math.PI) * 0.75, w1 = Math.sin(Math.min(0.96, t1) * Math.PI) * 0.75;
+        // frunza se pleacă puțin pe lateral ca un V
+        const fold = 0.18;
+        put(p0.x, p0.y + fold * w0, -w0, t0, 0);
+        put(p1.x, p1.y + fold * w1, -w1, t1, 0);
+        put(p1.x, p1.y + fold * w1, w1, t1, 1);
+        put(p0.x, p0.y + fold * w0, -w0, t0, 0);
+        put(p1.x, p1.y + fold * w1, w1, t1, 1);
+        put(p0.x, p0.y + fold * w0, w0, t0, 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    g.computeVertexNormals();
+    return g;
   }
 
   private bushGeo(): THREE.BufferGeometry {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PropKind } from '../world/gen';
 import type { EnemyKind, VehicleKind } from '../game/types';
 import type { WeaponId } from '../game/weapons';
-import { box, cyl, merge, paintGeo } from './geo';
+import { box, cyl, lumpy, merge, paintGeo } from './geo';
 import * as TX from './tex';
 
 /** Modele low-poly făcute din cutii și cilindri: personaje, vehicule, obiecte, arme. Toate privesc spre +X. */
@@ -10,12 +10,28 @@ import * as TX from './tex';
 const C = (hex: number) => new THREE.Color(hex);
 export const VC = new THREE.MeshLambertMaterial({ vertexColors: true });
 const VC_DS = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+/** Personajele: culori pe vârfuri, iar țesătura primește un model de camuflaj gri. */
 export const CHAR_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+const CHAR_PLAIN = new THREE.MeshLambertMaterial({ vertexColors: true });
+let camoReady = false;
+function ensureCamo() {
+  if (camoReady || typeof document === 'undefined') return;
+  camoReady = true;
+  CHAR_MAT.map = TX.camoGray();
+  CHAR_MAT.color.setScalar(1.7);
+  CHAR_MAT.needsUpdate = true;
+}
 const GLOW = (c: number) => new THREE.MeshBasicMaterial({ color: C(c) });
 
 type Parts = THREE.BufferGeometry[];
 const P = (list: Parts, g: THREE.BufferGeometry, c: number, j = 0.08, seed = 1) => {
   list.push(paintGeo(g, C(c), j, seed));
+};
+const meshUV = (list: Parts, mat: THREE.Material): THREE.Mesh => {
+  ensureCamo();
+  const m = new THREE.Mesh(merge(list, ['uv', 'color']), mat);
+  m.castShadow = true;
+  return m;
 };
 const mesh = (list: Parts, mat: THREE.Material = VC, shadow = true): THREE.Mesh => {
   const m = new THREE.Mesh(merge(list, ['color']), mat);
@@ -197,51 +213,74 @@ export function charModel(kind: EnemyKind | 'ally', weapon: WeaponId | null, bea
   root.rotation.order = 'YZX';
   const body = new THREE.Group();
   root.add(body);
+  // părțile de țesătură primesc camuflajul; pielea, cizmele și curelele rămân netede
+  const mat = kind === 'ally' ? CHAR_PLAIN : CHAR_MAT;
+  const cloth = (list: Parts, g: THREE.BufferGeometry, c: number, j = 0.08, seed = 1) => P(list, g, c, j, seed);
+  const plain = (list: Parts, g: THREE.BufferGeometry, c: number, j = 0.05, seed = 1) => {
+    const uv = g.getAttribute('uv');
+    if (uv) for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.985, 0.985);
+    P(list, g, c, j, seed);
+  };
+  const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 4, 10);
+  const gloves = kind === 'soldier' || kind === 'gunner' || kind === 'boss';
   // picioare (pivot la șold)
   const leg = (side: number) => {
     const piv = new THREE.Group();
-    piv.position.set(0, 0.95, side * 0.12);
+    piv.position.set(0, 0.95, side * 0.11);
     const L: Parts = [];
-    P(L, box(0, -0.42, 0, 0.19, 0.84, 0.17), o.pants, 0.1, 3);
-    P(L, box(0.04, -0.88, 0, 0.27, 0.13, 0.17), 0x1e1b17, 0.05, 4);
-    piv.add(mesh(L, CHAR_MAT));
+    cloth(L, cap(0.088, 0.66).translate(0, -0.42, 0), o.pants, 0.08, 3);
+    plain(L, box(0.06, -0.48, 0, 0.05, 0.12, 0.13), 0x2a2a24, 0.05, 31);
+    plain(L, cap(0.075, 0.16).rotateZ(Math.PI / 2).translate(0.05, -0.87, 0), 0x1e1b17, 0.05, 4);
+    piv.add(meshUV(L, mat));
     body.add(piv);
     return piv;
   };
   const legL = leg(-1), legR = leg(1);
   // trunchi și cap
   const T: Parts = [];
-  P(T, box(0, 1.24, 0, 0.27, 0.62, 0.44), o.shirt, 0.1, 5);
-  if (o.vest) P(T, box(0.01, 1.28, 0, 0.32, 0.44, 0.46), o.vest, 0.1, 6);
-  if (o.coat) P(T, box(0, 0.92, 0, 0.3, 0.5, 0.46), o.shirt, 0.06, 7);
-  P(T, box(0, 0.95, 0, 0.29, 0.08, 0.45), 0x2a241c, 0.05, 8);
-  P(T, box(0, 1.6, 0, 0.12, 0.08, 0.12), o.skin, 0.05, 9);
-  P(T, box(0.01, 1.74, 0, 0.23, 0.25, 0.21), o.skin, 0.06, 10);
-  P(T, box(0.12, 1.76, -0.05, 0.02, 0.03, 0.04), 0x1a1410);
-  P(T, box(0.12, 1.76, 0.05, 0.02, 0.03, 0.04), 0x1a1410);
-  if (o.head === 'helmet') {
-    P(T, box(0.0, 1.89, 0, 0.3, 0.12, 0.28), o.hat, 0.08, 11);
-    P(T, box(0.0, 1.83, 0, 0.32, 0.04, 0.3), o.hat, 0.08, 12);
-  } else if (o.head === 'cap') {
-    P(T, box(0.0, 1.89, 0, 0.25, 0.08, 0.23), o.hat, 0.08, 11);
-    P(T, box(0.13, 1.86, 0, 0.12, 0.02, 0.2), o.hat, 0.08, 12);
-  } else if (o.head === 'beret') {
-    P(T, box(-0.02, 1.88, 0.03, 0.27, 0.07, 0.26), o.hat, 0.05, 11);
-  } else if (o.head === 'hood') {
-    P(T, box(-0.02, 1.82, 0, 0.27, 0.3, 0.27), o.hat, 0.2, 11);
-    P(T, box(0, 1.32, 0, 0.34, 0.6, 0.5), o.hat, 0.25, 13);
-  } else {
-    P(T, box(-0.01, 1.87, 0, 0.24, 0.05, 0.22), o.hat, 0.1, 11);
+  cloth(T, box(0, 0.99, 0, 0.24, 0.2, 0.36), o.pants, 0.06, 32);
+  cloth(T, cap(0.19, 0.3).scale(0.78, 1, 1.18).translate(0, 1.27, 0), o.shirt, 0.08, 5);
+  if (o.vest) {
+    cloth(T, box(0.01, 1.3, 0, 0.33, 0.42, 0.44), o.vest, 0.08, 6);
+    for (let i = -1; i <= 1; i++) plain(T, box(0.19, 1.17, i * 0.12, 0.06, 0.12, 0.1), o.vest, 0.15, 33 + i);
+    plain(T, box(0.19, 1.38, -0.12, 0.05, 0.1, 0.08), o.vest, 0.15, 36);
   }
-  body.add(mesh(T, CHAR_MAT));
+  if (kind === 'soldier' || kind === 'gunner') cloth(T, box(-0.22, 1.3, 0, 0.18, 0.4, 0.32), 0x4a4a34, 0.08, 37);
+  if (o.coat) cloth(T, new THREE.CylinderGeometry(0.25, 0.32, 0.6, 10).scale(0.8, 1, 1.1).translate(0, 0.78, 0), o.shirt, 0.06, 7);
+  plain(T, new THREE.CylinderGeometry(0.2, 0.2, 0.07, 12).scale(0.75, 1, 1.12).translate(0, 0.93, 0), 0x2a241c, 0.05, 8);
+  plain(T, new THREE.CylinderGeometry(0.055, 0.06, 0.1, 8).translate(0, 1.6, 0), o.skin, 0.05, 9);
+  plain(T, new THREE.SphereGeometry(0.118, 12, 9).scale(0.95, 1.1, 0.88).translate(0.01, 1.74, 0), o.skin, 0.05, 10);
+  plain(T, box(0.115, 1.73, 0, 0.04, 0.05, 0.035), o.skin, 0.05, 38);
+  plain(T, box(0.104, 1.77, -0.045, 0.012, 0.022, 0.03), 0x1a1410);
+  plain(T, box(0.104, 1.77, 0.045, 0.012, 0.022, 0.03), 0x1a1410);
+  if (o.head === 'helmet') {
+    cloth(T, new THREE.SphereGeometry(0.152, 12, 7, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.05, 0.92, 1).translate(-0.005, 1.78, 0), o.hat, 0.08, 11);
+    plain(T, new THREE.CylinderGeometry(0.165, 0.165, 0.025, 14).scale(1.05, 1, 1).translate(-0.005, 1.78, 0), o.hat, 0.08, 12);
+    plain(T, box(0.09, 1.7, 0, 0.02, 0.1, 0.2), 0x2a241c);
+  } else if (o.head === 'cap') {
+    cloth(T, new THREE.CylinderGeometry(0.12, 0.125, 0.09, 12).translate(0, 1.86, 0), o.hat, 0.08, 11);
+    plain(T, box(0.13, 1.83, 0, 0.12, 0.015, 0.18), o.hat, 0.08, 12);
+  } else if (o.head === 'beret') {
+    plain(T, new THREE.SphereGeometry(0.14, 12, 6).scale(1, 0.38, 1).rotateX(0.25).translate(-0.01, 1.86, 0.02), o.hat, 0.05, 11);
+  } else if (o.head === 'hood') {
+    const hood = new THREE.IcosahedronGeometry(0.17, 1);
+    lumpy(hood, 0.3, 39);
+    cloth(T, hood.scale(1, 1.1, 1).translate(-0.03, 1.78, 0), o.hat, 0.2, 11);
+    const sh = new THREE.IcosahedronGeometry(0.3, 1);
+    lumpy(sh, 0.4, 40);
+    cloth(T, sh.scale(0.8, 0.75, 1.15).translate(0, 1.42, 0), o.hat, 0.25, 13);
+  } else {
+    plain(T, new THREE.SphereGeometry(0.124, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(-0.01, 1.76, 0), o.hat, 0.1, 11);
+  }
+  body.add(meshUV(T, mat));
   // brațe (pivot la umăr)
   const arm = (side: number) => {
     const piv = new THREE.Group();
-    piv.position.set(0, 1.5, side * 0.29);
+    piv.position.set(0, 1.49, side * 0.28);
     const L: Parts = [];
-    P(L, box(0, -0.28, 0, 0.13, 0.56, 0.13), o.shirt, 0.1, 14);
-    P(L, box(0, -0.6, 0, 0.11, 0.11, 0.11), o.skin, 0.05, 15);
-    piv.add(mesh(L, CHAR_MAT));
+    cloth(L, cap(0.064, 0.42).translate(0, -0.27, 0), o.shirt, 0.08, 14);
+    plain(L, new THREE.SphereGeometry(0.058, 8, 6).scale(1, 1.2, 0.8).translate(0, -0.58, 0), gloves ? 0x24221e : o.skin, 0.05, 15);
+    piv.add(meshUV(L, mat));
     body.add(piv);
     return piv;
   };
@@ -262,7 +301,7 @@ export function charModel(kind: EnemyKind | 'ally', weapon: WeaponId | null, bea
       const cg = new THREE.ConeGeometry(rad, len, 14, 1, true);
       cg.translate(0, -len / 2, 0);
       cg.rotateZ(Math.PI / 2);
-      beam = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, opacity: 0.55 }));
+      beam = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, opacity: 0.2, color: 0xffe6b0 }));
       beam.position.copy(lamp.position);
       beam.visible = false;
       beam.renderOrder = 5;

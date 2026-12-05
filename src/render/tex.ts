@@ -434,3 +434,380 @@ export function camoTexture(base: RGB, a: RGB, b: RGB, seed: number): THREE.Canv
   });
   return toTex(c);
 }
+
+// ---------- solul: straturi detaliate pentru teren ----------
+
+export const GROUND_LAYERS = ['grass', 'dry', 'jungle', 'sand', 'road', 'mud', 'concrete', 'rock', 'stone', 'field'] as const;
+const GL = (n: (typeof GROUND_LAYERS)[number]) => GROUND_LAYERS.indexOf(n);
+
+/** Ce strat de sol are fiecare tip de dală. */
+export const TILE_LAYER: number[] = [
+  GL('mud'), GL('sand'), GL('sand'), GL('grass'), GL('dry'), GL('jungle'), GL('jungle'), GL('mud'), GL('road'), GL('concrete'),
+  GL('concrete'), GL('rock'), GL('concrete'), GL('dry'), GL('mud'), GL('field'), GL('stone'), GL('stone'),
+];
+
+/** Desenează o formă de mai multe ori, ca textura să se repete fără cusătură. */
+function wrapDraw(S: number, x: number, y: number, r: number, fn: (x: number, y: number) => void) {
+  for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+    const px = x + ox, py = y + oy;
+    if (px + r < 0 || py + r < 0 || px - r > S || py - r > S) continue;
+    fn(px, py);
+  }
+}
+
+function groundLayer(kind: (typeof GROUND_LAYERS)[number], S: number): Uint8ClampedArray {
+  const base = (fn: (x: number, y: number) => RGB) => paint(S, fn);
+  let c: HTMLCanvasElement;
+  const R = (i: number, k: number) => hash2(i, k, 7000 + GROUND_LAYERS.indexOf(kind) * 31);
+  switch (kind) {
+    case 'grass': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 32, y / 32, S / 32, 501, 4);
+        const b = tileNoise(x / 4, y / 4, S / 4, 502);
+        const k = 0.75 + n * 0.45 + (b - 0.5) * 0.25;
+        return [clamp255(70 * k + (n - 0.5) * 30), clamp255(108 * k), clamp255(40 * k)];
+      });
+      const x = c.getContext('2d')!;
+      for (let i = 0; i < 1600; i++) {
+        const px = R(i, 1) * S, py = R(i, 2) * S, l = 3 + R(i, 3) * 6, a = -1.2 - R(i, 4) * 0.7;
+        const k = 0.6 + R(i, 5) * 0.8;
+        x.strokeStyle = `rgba(${90 * k},${140 * k},${50 * k},0.55)`;
+        x.lineWidth = 1;
+        wrapDraw(S, px, py, l, (X, Y) => {
+          x.beginPath();
+          x.moveTo(X, Y);
+          x.lineTo(X + Math.cos(a) * l, Y + Math.sin(a) * l);
+          x.stroke();
+        });
+      }
+      break;
+    }
+    case 'dry': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 32, y / 32, S / 32, 511, 4);
+        const b = tileNoise(x / 4, y / 4, S / 4, 512);
+        const k = 0.75 + n * 0.4 + (b - 0.5) * 0.35;
+        return [clamp255(118 * k), clamp255(118 * k), clamp255(56 * k)];
+      });
+      break;
+    }
+    case 'jungle': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 32, y / 32, S / 32, 521, 4);
+        const k = 0.6 + n * 0.5;
+        return [clamp255(62 * k), clamp255(50 * k), clamp255(32 * k)];
+      });
+      const x = c.getContext('2d')!;
+      // frunze căzute
+      for (let i = 0; i < 900; i++) {
+        const px = R(i, 1) * S, py = R(i, 2) * S, r = 2 + R(i, 3) * 5;
+        const t = R(i, 4);
+        const col = t < 0.35 ? [110, 80, 40] : t < 0.6 ? [70, 90, 36] : t < 0.85 ? [130, 100, 50] : [50, 40, 26];
+        const k = 0.7 + R(i, 5) * 0.5;
+        x.fillStyle = `rgba(${col[0] * k},${col[1] * k},${col[2] * k},0.85)`;
+        const rot = R(i, 6) * Math.PI;
+        wrapDraw(S, px, py, r * 2, (X, Y) => {
+          x.beginPath();
+          x.ellipse(X, Y, r, r * 0.45, rot, 0, Math.PI * 2);
+          x.fill();
+        });
+      }
+      x.strokeStyle = 'rgba(40,30,20,0.7)';
+      for (let i = 0; i < 40; i++) {
+        const px = R(i, 11) * S, py = R(i, 12) * S, l = 8 + R(i, 13) * 18, a = R(i, 14) * 6.28;
+        x.lineWidth = 1 + R(i, 15) * 1.5;
+        wrapDraw(S, px, py, l, (X, Y) => {
+          x.beginPath();
+          x.moveTo(X, Y);
+          x.lineTo(X + Math.cos(a) * l, Y + Math.sin(a) * l);
+          x.stroke();
+        });
+      }
+      break;
+    }
+    case 'sand': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 32, y / 32, S / 32, 531, 3);
+        const rip = Math.sin((y / S) * Math.PI * 2 * 9 + fbmTile(x / 32, y / 32, S / 32, 532, 2) * 6) * 0.05;
+        const g = (hash2(x, y, 533) - 0.5) * 0.12;
+        const k = 0.86 + n * 0.2 + rip + g;
+        return [clamp255(210 * k), clamp255(190 * k), clamp255(140 * k)];
+      });
+      break;
+    }
+    case 'road': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 16, y / 16, S / 16, 541, 4);
+        const g = (hash2(x, y, 542) - 0.5) * 0.16;
+        const k = 0.72 + n * 0.38 + g;
+        return [clamp255(150 * k), clamp255(120 * k), clamp255(84 * k)];
+      });
+      const x = c.getContext('2d')!;
+      for (let i = 0; i < 700; i++) {
+        const px = R(i, 1) * S, py = R(i, 2) * S, r = 1 + R(i, 3) * 2.5, k = 0.6 + R(i, 4) * 0.7;
+        x.fillStyle = `rgb(${140 * k},${130 * k},${115 * k})`;
+        wrapDraw(S, px, py, r, (X, Y) => {
+          x.beginPath();
+          x.arc(X, Y, r, 0, Math.PI * 2);
+          x.fill();
+        });
+      }
+      break;
+    }
+    case 'mud': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 32, y / 32, S / 32, 551, 4);
+        const wet = fbmTile(x / 32, y / 32, S / 32, 552, 3) > 0.55 ? 0.8 : 1;
+        const k = (0.65 + n * 0.4) * wet;
+        return [clamp255(96 * k), clamp255(76 * k), clamp255(52 * k)];
+      });
+      break;
+    }
+    case 'concrete': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 32, y / 32, S / 32, 561, 4);
+        const g = (hash2(x, y, 562) - 0.5) * 0.08;
+        const seam = x % 128 < 2 || y % 128 < 2 ? -0.18 : 0;
+        const stain = Math.max(0, fbmTile(x / 64, y / 64, S / 64, 563, 3) - 0.55) * 0.8;
+        const k = 0.8 + n * 0.25 + g + seam - stain;
+        return [clamp255(150 * k), clamp255(148 * k), clamp255(140 * k)];
+      });
+      const x = c.getContext('2d')!;
+      x.strokeStyle = 'rgba(60,60,58,0.55)';
+      x.lineWidth = 1;
+      for (let i = 0; i < 8; i++) {
+        let px = R(i, 1) * S, py = R(i, 2) * S;
+        x.beginPath();
+        x.moveTo(px, py);
+        for (let k = 0; k < 8; k++) {
+          px += (R(i, 10 + k) - 0.5) * 30;
+          py += (R(i, 20 + k) - 0.5) * 30;
+          x.lineTo(px, py);
+        }
+        x.stroke();
+      }
+      break;
+    }
+    case 'rock': {
+      c = base((x, y) => {
+        const n = fbmTile(x / 16, y / 16, S / 16, 571, 5);
+        const cr = Math.abs(tileNoise(x / 16, y / 16, S / 16, 572) - 0.5) < 0.03 ? -0.3 : 0;
+        const k = 0.6 + n * 0.55 + cr;
+        return [clamp255(118 * k), clamp255(114 * k), clamp255(104 * k)];
+      });
+      break;
+    }
+    case 'stone': {
+      c = base((x, y) => {
+        const bx = x % 64, by = y % 64;
+        const joint = bx < 3 || by < 3 ? -0.35 : 0;
+        const id = Math.floor(x / 64) * 7 + Math.floor(y / 64);
+        const n = fbmTile(x / 16, y / 16, S / 16, 581, 3);
+        const k = 0.72 + n * 0.3 + (hash2(id, 0, 582) - 0.5) * 0.2 + joint;
+        return [clamp255(150 * k), clamp255(142 * k), clamp255(118 * k)];
+      });
+      break;
+    }
+    case 'field': {
+      c = base((x, y) => {
+        const row = Math.sin((x / S) * Math.PI * 2 * 8);
+        const n = fbmTile(x / 16, y / 16, S / 16, 591, 3);
+        const k = 0.6 + n * 0.35 + row * 0.12;
+        return [clamp255(104 * k), clamp255(80 * k), clamp255(50 * k)];
+      });
+      break;
+    }
+  }
+  return c.getContext('2d')!.getImageData(0, 0, S, S).data;
+}
+
+/** Toate straturile de sol într-o textură-matrice (o felie pe strat). */
+export function groundArray(): THREE.DataArrayTexture {
+  const S = 256;
+  const n = GROUND_LAYERS.length;
+  const data = new Uint8Array(S * S * 4 * n);
+  GROUND_LAYERS.forEach((k, i) => data.set(groundLayer(k, S), i * S * S * 4));
+  const t = new THREE.DataArrayTexture(data, S, S, n);
+  t.format = THREE.RGBAFormat;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Stratul de sol al fiecărei dale (citit în shader, fără filtrare). */
+export function layerIdTexture(w: World): THREE.DataTexture {
+  const data = new Uint8Array(MAP * MAP * 4);
+  for (let i = 0; i < MAP * MAP; i++) {
+    const t = w.tiles[i];
+    let l = TILE_LAYER[t] ?? 0;
+    if (t === T.BUSH) l = hash2(i, 1, 9) < 0.5 ? GL('jungle') : GL('grass');
+    data[i * 4] = l;
+    data[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, MAP, MAP, THREE.RGBAFormat);
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Marcajele de pe sol (pistă, heliport), transparente în rest. */
+export function markingsTexture(w: World): THREE.CanvasTexture {
+  const P = 8;
+  const [c, x] = canvas(MAP * P);
+  for (const d of w.decor) {
+    const X = (d.x / TILE) * P, Y = (d.y / TILE) * P, W = (d.w / TILE) * P, H = (d.h / TILE) * P;
+    if (d.kind === 'runway') {
+      x.fillStyle = 'rgba(40,40,38,0.55)';
+      x.fillRect(X, Y + H * 0.08, W, H * 0.84);
+      x.fillStyle = 'rgba(235,232,220,0.9)';
+      for (let i = X + 16; i < X + W - 32; i += 48) x.fillRect(i, Y + H / 2 - 1.5, 24, 3);
+      x.fillRect(X + 6, Y + H * 0.12, W - 12, 2);
+      x.fillRect(X + 6, Y + H * 0.88 - 2, W - 12, 2);
+      for (let k = 0; k < 6; k++) {
+        x.fillRect(X + 12, Y + H * 0.2 + k * H * 0.1, 22, H * 0.06);
+        x.fillRect(X + W - 34, Y + H * 0.2 + k * H * 0.1, 22, H * 0.06);
+      }
+    } else if (d.kind === 'helipad') {
+      const cx = X + W / 2, cy = Y + H / 2, r = Math.min(W, H) * 0.45;
+      x.fillStyle = 'rgba(60,62,60,0.9)';
+      x.beginPath();
+      x.arc(cx, cy, r, 0, Math.PI * 2);
+      x.fill();
+      x.strokeStyle = 'rgba(240,236,220,0.9)';
+      x.lineWidth = 2;
+      x.stroke();
+      x.fillStyle = 'rgba(240,236,220,0.9)';
+      x.fillRect(cx - r * 0.4, cy - r * 0.5, r * 0.16, r);
+      x.fillRect(cx + r * 0.24, cy - r * 0.5, r * 0.16, r);
+      x.fillRect(cx - r * 0.4, cy - r * 0.08, r * 0.8, r * 0.16);
+    }
+  }
+  const t = toTex(c, false, true);
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Umbra caldă de sub coroane și de lângă ziduri (ocluzie ambientală coaptă). */
+export function aoTexture(w: World): THREE.CanvasTexture {
+  const P = 4;
+  const S = MAP * P;
+  const [c, x] = canvas(S);
+  x.fillStyle = '#fff';
+  x.fillRect(0, 0, S, S);
+  x.globalCompositeOperation = 'multiply';
+  for (const t of w.trees) {
+    const cx = (t.x / TILE) * P, cy = (t.y / TILE) * P;
+    const r = (t.r / TILE) * P * (t.kind === 'palm' ? 0.8 : 1.25);
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, t.kind === 'palm' ? 'rgb(150,150,150)' : 'rgb(105,105,105)');
+    g.addColorStop(1, 'rgb(255,255,255)');
+    x.fillStyle = g;
+    x.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  // lângă ziduri și stânci
+  for (let ty = 0; ty < MAP; ty++) for (let tx = 0; tx < MAP; tx++) {
+    const t = w.tiles[ty * MAP + tx];
+    if (t !== T.WALL && t !== T.ROCK && t !== T.JUNGLE) continue;
+    const cx = (tx + 0.5) * P, cy = (ty + 0.5) * P;
+    const r = t === T.JUNGLE ? P * 1.2 : P * 1.6;
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, t === T.JUNGLE ? 'rgb(205,205,205)' : 'rgb(150,150,150)');
+    g.addColorStop(1, 'rgb(255,255,255)');
+    x.fillStyle = g;
+    x.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  x.globalCompositeOperation = 'source-over';
+  const tex = toTex(c, false, false);
+  return tex;
+}
+
+/** Hartă de normale din zgomot periodic (valuri). */
+export function waterNormalTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const h = (x: number, y: number) => fbmTile(x / 32, y / 32, S / 32, 801, 5);
+  const c = paint(S, (x, y) => {
+    const dx = (h(x + 1, y) - h(x - 1, y)) * 9;
+    const dy = (h(x, y + 1) - h(x, y - 1)) * 9;
+    const l = Math.hypot(dx, dy, 1);
+    return [clamp255((-dx / l) * 127 + 128), clamp255((-dy / l) * 127 + 128), clamp255((1 / l) * 127 + 128)];
+  });
+  return toTex(c, true, false);
+}
+
+/** Grămezi de frunze late cu transparență, pentru coroanele copacilor. */
+export function leafCardTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const [c, x] = canvas(S);
+  for (let i = 0; i < 70; i++) {
+    const cx = 24 + hash2(i, 1, 1100) * (S - 48), cy = 24 + hash2(i, 2, 1100) * (S - 48);
+    const len = 18 + hash2(i, 3, 1100) * 22, w = len * (0.34 + hash2(i, 4, 1100) * 0.12);
+    const a = hash2(i, 5, 1100) * Math.PI * 2;
+    const k = 0.7 + hash2(i, 6, 1100) * 0.6;
+    x.save();
+    x.translate(cx, cy);
+    x.rotate(a);
+    const g = x.createLinearGradient(-len, 0, len, 0);
+    g.addColorStop(0, `rgb(${Math.round(150 * k)},${Math.round(190 * k)},${Math.round(110 * k)})`);
+    g.addColorStop(1, `rgb(${Math.round(225 * k)},${Math.round(245 * k)},${Math.round(170 * k)})`);
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(-len, 0);
+    x.quadraticCurveTo(0, -w, len, 0);
+    x.quadraticCurveTo(0, w, -len, 0);
+    x.fill();
+    x.strokeStyle = 'rgba(70,90,40,0.6)';
+    x.lineWidth = 1.2;
+    x.beginPath();
+    x.moveTo(-len, 0);
+    x.lineTo(len, 0);
+    x.stroke();
+    x.restore();
+  }
+  const t = toTex(c, false, true);
+  return t;
+}
+
+/** Frunza de palmier: nervura la mijloc, foliole oblice spre margini. */
+export function frondTexture(): THREE.CanvasTexture {
+  const W = 256, H = 64;
+  const [c, x] = canvas(W, H);
+  x.strokeStyle = 'rgb(120,140,70)';
+  x.lineWidth = 3;
+  x.beginPath();
+  x.moveTo(0, H / 2);
+  x.lineTo(W, H / 2);
+  x.stroke();
+  for (let i = 4; i < W - 4; i += 5) {
+    const t = i / W;
+    const l = Math.sin(Math.min(1, t * 1.15) * Math.PI) * (H / 2 - 2) + 4;
+    const k = 0.75 + hash2(i, 1, 1200) * 0.5;
+    x.strokeStyle = `rgb(${Math.round(170 * k)},${Math.round(215 * k)},${Math.round(110 * k)})`;
+    x.lineWidth = 3.2;
+    for (const s of [-1, 1]) {
+      x.beginPath();
+      x.moveTo(i, H / 2);
+      x.quadraticCurveTo(i + l * 0.5, H / 2 + s * l * 0.5, i + l * 0.9, H / 2 + s * l);
+      x.stroke();
+    }
+  }
+  return toTex(c, false, true);
+}
+
+/** Camuflaj gri (înmulțit cu culoarea uniformei); colțul din dreapta sus e alb, pentru piele și cizme. */
+export function camoGray(): THREE.CanvasTexture {
+  const S = 128;
+  const c = paint(S, (x, y) => {
+    if (x >= S - 8 && y < 8) return [150, 150, 150];
+    const n1 = fbmTile(x / 16, y / 16, S / 16, 1301, 3);
+    const n2 = fbmTile(x / 8, y / 8, S / 8, 1302, 2);
+    const v = n1 > 0.58 ? 150 : n2 > 0.6 ? 200 : n1 < 0.4 ? 235 : 215;
+    const f = (hash2(x, y, 1303) - 0.5) * 14;
+    return [clamp255(v + f), clamp255(v + f), clamp255(v + f)];
+  });
+  return toTex(c, true, false);
+}

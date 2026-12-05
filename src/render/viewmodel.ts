@@ -13,6 +13,9 @@ interface Pose {
   hip: THREE.Vector3;
   ads: THREE.Vector3;
   left: THREE.Vector3;
+  /** mărimea armei în mână și înclinarea laterală */
+  scale?: number;
+  roll?: number;
 }
 
 const POSE: Partial<Record<WeaponId, Pose>> = {
@@ -23,7 +26,7 @@ const POSE: Partial<Record<WeaponId, Pose>> = {
   rifle: { hip: new THREE.Vector3(0.15, -0.17, -0.42), ads: new THREE.Vector3(0, -0.122, -0.32), left: new THREE.Vector3(0.3, 0.0, 0) },
   shotgun: { hip: new THREE.Vector3(0.15, -0.17, -0.42), ads: new THREE.Vector3(0, -0.105, -0.32), left: new THREE.Vector3(0.3, 0.0, 0) },
   sniper: { hip: new THREE.Vector3(0.15, -0.17, -0.42), ads: new THREE.Vector3(0, -0.15, -0.28), left: new THREE.Vector3(0.32, 0.0, 0) },
-  bow: { hip: new THREE.Vector3(0.05, -0.12, -0.54), ads: new THREE.Vector3(0, -0.06, -0.48), left: new THREE.Vector3(0.0, 0.0, 0) },
+  bow: { hip: new THREE.Vector3(-0.06, -0.1, -0.62), ads: new THREE.Vector3(-0.02, -0.04, -0.56), left: new THREE.Vector3(0.0, 0.0, 0), scale: 0.5, roll: 0.45 },
   lmg: { hip: new THREE.Vector3(0.16, -0.19, -0.42), ads: new THREE.Vector3(0, -0.13, -0.34), left: new THREE.Vector3(0.3, -0.02, 0) },
   rpg: { hip: new THREE.Vector3(0.14, -0.12, -0.3), ads: new THREE.Vector3(0.04, -0.12, -0.24), left: new THREE.Vector3(0.3, -0.06, 0) },
 };
@@ -31,7 +34,7 @@ const POSE: Partial<Record<WeaponId, Pose>> = {
 function armGeo(len: number, sleeve: number): THREE.Mesh {
   const L = [
     paintGeo(box(0, 0, len / 2 + 0.05, 0.075, 0.075, len), new THREE.Color(sleeve), 0.08, 1),
-    paintGeo(box(0, 0, 0.02, 0.07, 0.06, 0.1), new THREE.Color(0x2c2924), 0.05, 2),
+    paintGeo(box(0, 0, 0.02, 0.07, 0.06, 0.1), new THREE.Color(0x4a4238), 0.05, 2),
   ];
   return new THREE.Mesh(merge(L, ['color']), new THREE.MeshLambertMaterial({ vertexColors: true }));
 }
@@ -65,10 +68,10 @@ export class ViewModel {
     this.hemi = new THREE.HemisphereLight(0xcfd8c0, 0x3a3428, 1.2);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 1.6);
     this.sun.position.set(0.5, 1, 0.3);
-    this.scene.add(this.hemi, this.sun, new THREE.AmbientLight(0xffffff, 0.45));
+    this.scene.add(this.hemi, this.sun, new THREE.AmbientLight(0xffffff, 0.9));
     this.hold.scale.setScalar(0.82);
-    this.armR = armGeo(0.42, 0x4f5636);
-    this.armL = armGeo(0.46, 0x4f5636);
+    this.armR = armGeo(0.42, 0x6b7448);
+    this.armL = armGeo(0.46, 0x6b7448);
     this.scene.add(this.armR, this.armL);
     const fm = new THREE.MeshBasicMaterial({ map: TX.flashTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), fm);
@@ -196,6 +199,8 @@ export class ViewModel {
     const sk = 1 - ads * 0.8;
     this.sway.rotation.set(this.swayY * 0.06 * sk, this.swayX * 0.08 * sk, 0);
     this.hold.position.copy(pos);
+    this.hold.scale.setScalar(0.82 * (pose.scale ?? 1));
+    rot.z += (pose.roll ?? 0) * (1 - ads * 0.6);
     this.hold.rotation.copy(rot);
     // brațele: mâna dreaptă la mâner, stânga sub țeavă
     const right = new THREE.Vector3(0, -0.02, 0.02);
