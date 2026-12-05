@@ -43,21 +43,39 @@ const held = new Set<string>();
 const pressed = new Set<string>();
 const mouse = { down: false, right: false, clicked: false, wheel: 0 };
 let locked = false;
+/** null = încă nu știm; false = browserul refuză să prindă mouse-ul (atunci nu mai înghițim clicuri) */
+let lockWorks: boolean | null = null;
+
+function lockFailed() {
+  if (lockWorks !== true) {
+    lockWorks = false;
+    document.body.classList.add('nolock');
+    $('lockhint').classList.add('hidden');
+  }
+}
 
 function lock() {
   if (document.pointerLockElement === canvas) return;
+  if (!canvas.requestPointerLock) {
+    lockWorks = false;
+    return;
+  }
   try {
     const r = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-    if (r && typeof r.catch === 'function') r.catch(() => undefined);
+    if (r && typeof r.catch === 'function') r.catch(lockFailed);
   } catch {
     // fără pointer lock: mouse-ul merge și așa, cât timp e peste joc
+    lockFailed();
   }
 }
+
+document.addEventListener('pointerlockerror', lockFailed);
 
 document.addEventListener('pointerlockchange', () => {
   const was = locked;
   locked = document.pointerLockElement === canvas;
-  $('lockhint').classList.toggle('hidden', locked || mode !== 'play');
+  if (locked) lockWorks = true;
+  $('lockhint').classList.toggle('hidden', locked || mode !== 'play' || lockWorks === false);
   if (was && !locked && mode === 'play' && !hud.mapOpen) setMode('pause');
 });
 
@@ -87,7 +105,11 @@ window.addEventListener('blur', () => {
   mouse.right = false;
   if (mode === 'play') setMode('pause');
 });
+/** poziția cursorului (pentru rotirea la margine când mouse-ul nu poate fi prins) */
+const cursor = { x: -1, y: -1 };
 document.addEventListener('mousemove', (e) => {
+  cursor.x = e.clientX;
+  cursor.y = e.clientY;
   if (mode !== 'play' || hud.mapOpen) return;
   if (!locked && document.pointerLockElement !== canvas && !(e.buttons & 1) && !(e.target === canvas)) return;
   const s = 0.0022 * save.sens * (game.player.ads > 0.5 ? (game.player.slot === 'main' && game.player.main === 'sniper' ? 0.3 : 0.65) : 1);
@@ -102,7 +124,8 @@ canvas.addEventListener('mousedown', (e) => {
   sound.init();
   if (mode === 'play' && !locked && document.pointerLockElement !== canvas) {
     lock();
-    return;
+    // primul clic doar prinde mouse-ul; dacă browserul nu-l poate prinde, clicul trage normal
+    if (lockWorks !== false) return;
   }
   if (e.button === 0) {
     mouse.down = true;
@@ -173,7 +196,7 @@ function setMode(m: Mode) {
   if (m === 'end') $('end').classList.remove('hidden');
   document.body.classList.toggle('playing', m === 'play');
   document.body.classList.toggle('hud-on', m === 'play' || m === 'pause' || m === 'end');
-  $('lockhint').classList.toggle('hidden', m !== 'play' || locked);
+  $('lockhint').classList.toggle('hidden', m !== 'play' || locked || lockWorks === false);
   held.clear();
   mouse.down = false;
   mouse.right = false;
@@ -466,6 +489,16 @@ function step(now: number) {
     sound.setEngine(p.vehicle ? p.vehicle.kind : null, p.vehicle ? p.vehicle.speed : 0, p.vehicle ? p.vehicle.throttle : 0);
     sound.tick(dt, game.heat);
   } else sound.tick(dt, 0);
+  // fără mouse prins: cursorul la marginea ecranului rotește privirea
+  if (mode === 'play' && !hud.mapOpen && lockWorks === false && cursor.x >= 0) {
+    const W = window.innerWidth, H = window.innerHeight, m = 0.1;
+    const ex = cursor.x < W * m ? -(1 - cursor.x / (W * m)) : cursor.x > W * (1 - m) ? (cursor.x - W * (1 - m)) / (W * m) : 0;
+    const ey = cursor.y < H * m ? -(1 - cursor.y / (H * m)) : cursor.y > H * (1 - m) ? (cursor.y - H * (1 - m)) / (H * m) : 0;
+    const k = 2.2 * save.sens * dt;
+    if (inVehicle) lookOff += ex * k;
+    else cs.yaw += ex * k;
+    cs.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, cs.pitch - ey * k * 0.6));
+  }
   const demo = mode === 'menu' || mode === 'brief' ? demoTarget(dt) : undefined;
   const camState: CamState = inVehicle && game.player.vehicle ? { yaw: game.player.vehicle.angle + lookOff, pitch: cs.pitch, chase: cs.chase } : cs;
   renderer.updateCamera(game, camState, dt, t, demo);

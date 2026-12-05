@@ -130,7 +130,13 @@ export function updateVehicle(g: Game, v: Vehicle, dt: number, input: Input | nu
     v.vx *= Math.exp(-3 * dt);
     v.vy *= Math.exp(-3 * dt);
     v.speed *= Math.exp(-3 * dt);
+    const dx0 = v.x, dy0 = v.y;
     g.grid.moveCircle(v, d.r, v.vx * dt, v.vy * dt, v.kind === 'boat' ? passBoat : passDrive, true);
+    if (Math.hypot(v.x - dx0, v.y - dy0) > Math.hypot(v.vx, v.vy) * dt + 10) {
+      v.x = dx0;
+      v.y = dy0;
+      v.vx = v.vy = 0;
+    }
     v.z = v.kind === 'boat' ? g.world.hf.surface(v.x, v.y) : g.world.hf.ground(v.x, v.y);
     return;
   }
@@ -172,7 +178,14 @@ export function updateVehicle(g: Game, v: Vehicle, dt: number, input: Input | nu
   v.vy = nfy * vf + nfx * vl;
   const before = Math.hypot(v.vx, v.vy);
   const ox = v.x, oy = v.y;
-  const hit = g.grid.moveCircle(v, d.r, v.vx * dt, v.vy * dt, v.kind === 'boat' ? passBoat : passDrive, v.kind !== 'boat');
+  let hit = g.grid.moveCircle(v, d.r, v.vx * dt, v.vy * dt, v.kind === 'boat' ? passBoat : passDrive, v.kind !== 'boat');
+  // siguranță: dacă rezolvarea coliziunii aruncă vehiculul mai departe decât s-ar fi mișcat, îl oprim pe loc
+  if (Math.hypot(v.x - ox, v.y - oy) > before * dt + 10) {
+    v.x = ox;
+    v.y = oy;
+    v.vx = v.vy = 0;
+    hit = true;
+  }
   if (hit) {
     const realV = Math.hypot(v.x - ox, v.y - oy) / dt;
     const impact = before - realV;

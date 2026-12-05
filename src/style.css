@@ -534,3 +534,8 @@ body:not(.hud-on) #hud {
   background: linear-gradient(90deg, #7c6c3b, #c9b77a);
   transition: width 0.2s;
 }
+
+/* fără pointer lock (unele browsere încorporate): cursorul rămâne vizibil, ca țintă */
+body.playing.nolock {
+  cursor: crosshair;
+}

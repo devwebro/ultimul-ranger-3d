@@ -1,4 +1,4 @@
-import { Grid, passWalk } from '../core/grid';
+import { Grid, passBoat, passDrive, passWalk } from '../core/grid';
 import { angDiff, clamp, dist, segCircle, type Vec } from '../core/math';
 import { Rng } from '../core/rng';
 import { nearestNode, roadRoute, type PropSpec, type World } from '../world/gen';
@@ -265,8 +265,26 @@ export class Game {
     return e;
   }
 
-  spawnVehicle(kind: VehicleKind, x: number, y: number, angle: number, tag: string | null = null): Vehicle {
+  /** Cel mai apropiat loc unde vehiculul încape întreg pe dale pe care poate merge. */
+  parkSpot(kind: VehicleKind, x: number, y: number): Vec {
+    const pass = kind === 'boat' ? passBoat : passDrive;
+    const r = VEH[kind].r + 2;
+    const fits = (sx: number, sy: number) => this.grid.clearLine(sx, sy, sx, sy, pass, r) && !this.solidPropAt(sx, sy, r);
+    if (fits(x, y)) return { x, y };
+    for (let rad = 16; rad <= 640; rad += 16) {
+      const n = Math.max(8, Math.round(rad / 10));
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const sx = x + Math.cos(a) * rad, sy = y + Math.sin(a) * rad;
+        if (fits(sx, sy)) return { x: sx, y: sy };
+      }
+    }
+    return { x, y };
+  }
+
+  spawnVehicle(kind: VehicleKind, x0: number, y0: number, angle: number, tag: string | null = null): Vehicle {
     const d = VEH[kind];
+    const { x, y } = this.parkSpot(kind, x0, y0);
     const v: Vehicle = {
       id: this.id(), kind, x, y, z: kind === 'boat' ? this.world.hf.surface(x, y) : this.world.hf.ground(x, y), angle, vx: 0, vy: 0, speed: 0, steer: 0, throttle: 0, hp: d.hp, maxHp: d.hp,
       driver: null, gunner: null, route: null, routeIdx: 0, loop: false, burnT: 0, dead: false, tag, stuckT: 0, reverseT: 0,

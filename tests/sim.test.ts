@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { passWalk } from '../src/core/grid';
+import { passBoat, passDrive, passWalk } from '../src/core/grid';
 import { dist, type Vec } from '../src/core/math';
 import { Game } from '../src/game/game';
 import { MISSIONS } from '../src/game/missions';
 import { eyeHeight } from '../src/game/phys';
 import { emptyInput, type Input } from '../src/game/types';
+import { VEH } from '../src/game/vehicles';
 import { generateWorld } from '../src/world/gen';
 import { M } from '../src/world/terrain';
 
@@ -213,6 +214,39 @@ describe('fizică', () => {
       checkFinite(g);
     }
     expect(g.player.vehicle === v || v.dead).toBe(true);
+  });
+
+  it('vehiculele parcate stau pe dale pe care pot merge și nu sar când urci în ele', () => {
+    for (let mi = 0; mi < MISSIONS.length; mi++) {
+      const g = new Game(world, mi, 2);
+      g.godMode = true;
+      g.enemies = [];
+      for (const v of g.vehicles) {
+        if (v.route) continue;
+        const pass = v.kind === 'boat' ? passBoat : passDrive;
+        expect(g.grid.clearLine(v.x, v.y, v.x, v.y, pass, VEH[v.kind].r), `${MISSIONS[mi].name}: ${v.kind} parcat greșit`).toBe(true);
+      }
+      const atv = g.vehicles.find((v) => v.kind === 'atv' && !v.route);
+      if (!atv) continue;
+      if (g.player.vehicle) {
+        g.player.vehicle.driver = null;
+        g.player.vehicle = null;
+      }
+      g.player.x = atv.x;
+      g.player.y = atv.y;
+      g.enterVehicle(atv);
+      let maxJump = 0;
+      for (let i = 0; i < 240; i++) {
+        const inp = emptyInput();
+        inp.yaw = atv.angle;
+        inp.my = -1;
+        inp.mx = Math.sin(i / 20);
+        const ox = atv.x, oy = atv.y;
+        g.update(1 / 60, inp);
+        maxJump = Math.max(maxJump, Math.hypot(atv.x - ox, atv.y - oy));
+      }
+      expect(maxJump, MISSIONS[mi].name).toBeLessThan(12);
+    }
   });
 
   it('săritura ridică eroul și îl aduce înapoi pe teren', () => {
