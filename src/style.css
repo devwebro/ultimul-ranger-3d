@@ -1,0 +1,536 @@
+:root {
+  --bg: #0b100c;
+  --panel: rgba(14, 19, 14, 0.9);
+  --line: rgba(201, 183, 122, 0.28);
+  --gold: #c9b77a;
+  --text: #ece7d3;
+  --muted: #a9a48e;
+  --red: #d4553c;
+  --green: #8fe07a;
+  --font: 'Barlow Condensed', 'Bahnschrift', 'Arial Narrow', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  user-select: none;
+}
+
+body.playing {
+  cursor: none;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+
+.screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 10;
+  background: radial-gradient(ellipse at center, rgba(8, 12, 8, 0.35), rgba(4, 6, 4, 0.82));
+  backdrop-filter: blur(2px);
+  overflow-y: auto;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.logo {
+  font-family: 'Black Ops One', var(--font);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  font-size: clamp(42px, 7vw, 92px);
+  margin: 0;
+  line-height: 0.95;
+  color: #e4d9b0;
+  text-shadow: 0 3px 0 #3a3220, 0 10px 40px rgba(0, 0, 0, 0.8);
+}
+
+#loading {
+  background: var(--bg);
+}
+
+.load-inner {
+  text-align: center;
+}
+
+.load-inner p {
+  color: var(--muted);
+  font-size: 20px;
+  letter-spacing: 0.1em;
+}
+
+#menu {
+  align-items: flex-start;
+  background: linear-gradient(90deg, rgba(5, 8, 5, 0.88) 0%, rgba(5, 8, 5, 0.6) 55%, rgba(5, 8, 5, 0.15) 100%);
+}
+
+.menu-inner {
+  width: min(1100px, 100%);
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.title .kicker {
+  color: var(--gold);
+  letter-spacing: 0.35em;
+  text-transform: uppercase;
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.lore {
+  max-width: 640px;
+  color: #cfc8b0;
+  font-size: 19px;
+  line-height: 1.35;
+  margin: 14px 0 0;
+}
+
+#missions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.mcard {
+  position: relative;
+  display: grid;
+  grid-template-columns: 54px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s, background 0.12s;
+  text-align: left;
+  color: var(--text);
+  font-family: var(--font);
+}
+
+.mcard:hover:not(.locked) {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+  background: rgba(30, 36, 22, 0.95);
+}
+
+.mcard.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mcard .num {
+  font-family: 'Black Ops One', var(--font);
+  font-size: 34px;
+  color: var(--gold);
+  text-align: center;
+}
+
+.mcard .name {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.mcard .place {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.mcard .grade {
+  font-family: 'Black Ops One', var(--font);
+  font-size: 30px;
+  color: var(--green);
+  min-width: 34px;
+  text-align: center;
+}
+
+.mcard .tod {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: #9fb4c8;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.menu-row.center {
+  justify-content: center;
+  margin-top: 14px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.chk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  color: #d6d0b8;
+  cursor: pointer;
+}
+
+.chk input {
+  accent-color: #8a7a3a;
+  width: 16px;
+  height: 16px;
+}
+
+.btn {
+  font-family: var(--font);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 11px 22px;
+  border-radius: 8px;
+  border: 1px solid var(--gold);
+  background: linear-gradient(180deg, #a8975c, #7c6c3b);
+  color: #151509;
+  cursor: pointer;
+  transition: filter 0.12s, transform 0.12s;
+}
+
+.btn:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.btn.ghost {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 28px 32px;
+  width: min(560px, 100%);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+
+.card.wide {
+  width: min(1040px, 100%);
+}
+
+.card.narrow {
+  width: min(380px, 100%);
+  text-align: center;
+}
+
+.card h2 {
+  font-family: 'Black Ops One', var(--font);
+  font-weight: 400;
+  font-size: 34px;
+  margin: 0 0 14px;
+  color: #e4d9b0;
+  letter-spacing: 0.04em;
+}
+
+.card h3 {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 15px;
+  margin: 14px 0 8px;
+}
+
+.card p,
+.card li {
+  font-size: 18px;
+  line-height: 1.35;
+  color: #d9d3bc;
+}
+
+.card ul {
+  padding-left: 18px;
+  margin: 0;
+}
+
+.card ul.keys {
+  list-style: none;
+  padding: 0;
+}
+
+.card ul.keys li {
+  margin: 5px 0;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  margin-right: 3px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 183, 122, 0.45);
+  background: rgba(255, 255, 255, 0.06);
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+  color: #f1e9c8;
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 22px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.brief-head {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.brief-head .tag {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.brief-head .tod {
+  margin-left: auto;
+  color: #9fb4c8;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  font-size: 14px;
+}
+
+.obj li::marker {
+  color: var(--gold);
+}
+
+.opt li {
+  color: var(--muted);
+}
+
+.grade-big {
+  font-family: 'Black Ops One', var(--font);
+  font-size: 96px;
+  line-height: 1;
+  color: var(--green);
+  text-align: center;
+  margin: 6px 0 10px;
+  text-shadow: 0 6px 30px rgba(143, 224, 122, 0.3);
+}
+
+.grade-big.fail {
+  color: var(--red);
+  font-size: 54px;
+  text-shadow: none;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 20px;
+  font-size: 18px;
+  margin: 10px 0;
+}
+
+.stats span:nth-child(odd) {
+  color: var(--muted);
+}
+
+.ok {
+  color: var(--green);
+}
+
+.no {
+  color: #c97a6a;
+}
+
+.diff-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.diff-label {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.seg {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.seg button {
+  font-family: var(--font);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 8px 18px;
+  background: rgba(14, 19, 14, 0.85);
+  color: var(--muted);
+  border: none;
+  border-right: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.seg button:last-child {
+  border-right: none;
+}
+
+.seg button.on {
+  background: linear-gradient(180deg, #a8975c, #7c6c3b);
+  color: #151509;
+}
+
+.diff-desc {
+  color: #cfc8b0;
+  font-size: 17px;
+}
+
+.mcard .gdiff {
+  display: block;
+  font-family: var(--font);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.pad-hint {
+  color: #a9e38a;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+body.pad-nav button:focus,
+body.pad-nav input:focus {
+  outline: 3px solid #f1e3a8;
+  outline-offset: 3px;
+  box-shadow: 0 0 24px rgba(241, 227, 168, 0.35);
+}
+
+body.pad-nav .mcard:focus {
+  border-color: var(--gold);
+  background: rgba(30, 36, 22, 0.95);
+  transform: translateY(-2px);
+}
+
+/* ---------- 3D ---------- */
+
+#hud {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 5;
+}
+
+body:not(.playing) #hud {
+  display: none;
+}
+
+#lockhint {
+  position: fixed;
+  left: 50%;
+  top: 38%;
+  transform: translateX(-50%);
+  z-index: 8;
+  padding: 12px 22px;
+  border-radius: 8px;
+  background: rgba(10, 14, 10, 0.82);
+  border: 1px solid var(--line);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f1e9c8;
+  pointer-events: none;
+}
+
+.opts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 16px;
+  align-items: center;
+  font-size: 17px;
+  color: #d6d0b8;
+}
+
+.opts input[type='range'] {
+  accent-color: #a8975c;
+  width: 180px;
+}
+
+.seg.small button {
+  font-size: 15px;
+  padding: 6px 12px;
+}
+
+.load-bar {
+  width: 320px;
+  height: 6px;
+  margin: 18px auto 0;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.load-bar div {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #7c6c3b, #c9b77a);
+  transition: width 0.2s;
+}

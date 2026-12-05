@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ro">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b100c" />
+    <title>Ultimul Ranger 3D</title>
+    <meta name="description" content="Shooter la persoana întâi în junglă: stealth, arme, vehicule și 6 misiuni pe insula Valea Tăcerii. Grafică 3D generată din cod." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b100c'/%3E%3Cpath d='M16 4 L27 10 L27 18 C27 24 22 28 16 30 C10 28 5 24 5 18 L5 10 Z' fill='%23384a26' stroke='%23c9b77a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='none' stroke='%23c9b77a' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Barlow+Condensed:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <canvas id="hud"></canvas>
+    <div id="lockhint" class="hidden">Clic pentru a continua</div>
+
+    <section id="loading" class="screen">
+      <div class="load-inner">
+        <h1 class="logo">ULTIMUL RANGER 3D</h1>
+        <p id="load-text">Se generează insula...</p>
+        <div class="load-bar"><div id="load-fill"></div></div>
+      </div>
+    </section>
+
+    <section id="menu" class="screen hidden">
+      <div class="menu-inner">
+        <header class="title">
+          <div class="kicker">Insula Valea Tăcerii · persoana întâi</div>
+          <h1 class="logo">ULTIMUL RANGER 3D</h1>
+          <p class="lore">Echipa ta a căzut în junglă. Armata privată a Colonelului Draven controlează insula. Te ascunzi, lupți cu ce găsești și mergi mai departe, singur.</p>
+        </header>
+        <div class="diff-row">
+          <span class="diff-label">Dificultate</span>
+          <div class="seg" id="diff">
+            <button data-v="easy">Recrut</button>
+            <button data-v="normal">Soldat</button>
+            <button data-v="hard">Veteran</button>
+          </div>
+          <span class="diff-desc" id="diff-desc"></span>
+        </div>
+        <div id="missions"></div>
+        <div class="menu-row">
+          <button class="btn ghost" id="b-help">Cum se joacă</button>
+          <button class="btn ghost" id="b-full">Ecran complet</button>
+          <span class="pad-hint hidden" id="pad-hint">🎮 Controller conectat: A alege, B înapoi</span>
+          <div class="spacer"></div>
+          <label class="chk"><input type="checkbox" id="opt-sound" checked /> Sunet</label>
+          <label class="chk"><input type="checkbox" id="opt-music" checked /> Muzică</label>
+          <button class="btn ghost" id="b-opts">Setări</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="help" class="screen hidden">
+      <div class="card wide">
+        <h2>Cum se joacă</h2>
+        <div class="cols">
+          <div>
+            <h3>Pe jos</h3>
+            <ul class="keys">
+              <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> mers, <kbd>Mouse</kbd> privești</li>
+              <li><kbd>Clic</kbd> foc, <kbd>Clic dreapta</kbd> ochești</li>
+              <li><kbd>Shift</kbd> sprint (se aude), <kbd>Spațiu</kbd> sari</li>
+              <li><kbd>C</kbd> sau <kbd>Ctrl</kbd> ghemuit (lent, silențios)</li>
+              <li><kbd>F</kbd> cuțitul: din spate elimină în liniște</li>
+              <li><kbd>G</kbd> grenadă, <kbd>R</kbd> reîncarci, <kbd>H</kbd> trusă</li>
+              <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> sau rotița: arma</li>
+              <li><kbd>E</kbd> ia arma, urcă în vehicul, eliberează, pune exploziv</li>
+            </ul>
+          </div>
+          <div>
+            <h3>În vehicul</h3>
+            <ul class="keys">
+              <li><kbd>W</kbd><kbd>S</kbd> accelerezi, frânezi, mers înapoi</li>
+              <li><kbd>A</kbd><kbd>D</kbd> direcția, <kbd>Spațiu</kbd> frâna de mână</li>
+              <li><kbd>Mouse</kbd> privești, <kbd>Clic</kbd> mitraliera (jeep)</li>
+              <li><kbd>V</kbd> camera din cabină sau din spate</li>
+              <li><kbd>E</kbd> cobori</li>
+            </ul>
+            <h3>Altele</h3>
+            <ul class="keys">
+              <li><kbd>M</kbd> harta, <kbd>F3</kbd> contorul de FPS</li>
+              <li><kbd>Esc</kbd> pauză</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Sfaturi</h3>
+            <ul>
+              <li>Tufișurile, iarba înaltă și jungla deasă te ascund, mai ales ghemuit și nemișcat.</li>
+              <li>Cercul de deasupra unui inamic arată cât de aproape e să te vadă. „?” = te caută, „!” = te-a văzut. Săgețile din jurul țintei arată din ce parte.</li>
+              <li>Dealurile și zidurile blochează vederea. Sacii de nisip te apără doar dacă stai ghemuit.</li>
+              <li>Un glonț în cap doboară aproape orice inamic. Inamicii neatenți primesc daune mari.</li>
+              <li>Cadavrele găsite ridică suspiciunea. Ofițerii cer întăriri prin radio, iar soldații fug la sirene.</li>
+              <li>Noaptea, lanternele gărzilor și felinarele te dau de gol. Felinarele se pot sparge.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="row-end"><button class="btn" id="b-help-close">Am înțeles</button></div>
+      </div>
+    </section>
+
+    <section id="opts" class="screen hidden">
+      <div class="card">
+        <h2>Setări</h2>
+        <div class="opts">
+          <span>Calitate grafică</span>
+          <div class="seg small" id="quality">
+            <button data-v="low">Scăzută</button>
+            <button data-v="medium">Medie</button>
+            <button data-v="high">Înaltă</button>
+          </div>
+          <span>Sensibilitate mouse</span>
+          <input type="range" id="opt-sens" min="0.3" max="2.5" step="0.05" />
+          <span>Câmp vizual</span>
+          <input type="range" id="opt-fov" min="60" max="95" step="1" />
+          <span>Inversează mouse-ul</span>
+          <label class="chk"><input type="checkbox" id="opt-invert" /> pe verticală</label>
+          <span>Arată FPS</span>
+          <label class="chk"><input type="checkbox" id="opt-fps" /> contor în colț</label>
+        </div>
+        <p id="opt-note" style="color: var(--muted); font-size: 15px">Umbrele și densitatea vegetației se schimbă complet după reîncărcarea paginii.</p>
+        <div class="row-end"><button class="btn" id="b-opts-close">Gata</button></div>
+      </div>
+    </section>
+
+    <section id="brief" class="screen hidden">
+      <div class="card wide" id="brief-card"></div>
+    </section>
+
+    <section id="pause" class="screen hidden">
+      <div class="card narrow">
+        <h2>Pauză</h2>
+        <div class="stack">
+          <button class="btn" id="b-resume">Continuă</button>
+          <button class="btn ghost" id="b-restart">Reia misiunea</button>
+          <button class="btn ghost" id="b-help2">Cum se joacă</button>
+          <button class="btn ghost" id="b-opts2">Setări</button>
+          <button class="btn ghost" id="b-quit">Ieși în meniu</button>
+        </div>
+        <div class="menu-row center">
+          <label class="chk"><input type="checkbox" id="opt-sound2" checked /> Sunet</label>
+          <label class="chk"><input type="checkbox" id="opt-music2" checked /> Muzică</label>
+        </div>
+      </div>
+    </section>
+
+    <section id="end" class="screen hidden">
+      <div class="card" id="end-card"></div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
