@@ -479,7 +479,7 @@ body.pad-nav .mcard:focus {
   z-index: 5;
 }
 
-body:not(.playing) #hud {
+body:not(.hud-on) #hud {
   display: none;
 }
 

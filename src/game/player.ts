@@ -225,7 +225,7 @@ export function updatePlayer(g: Game, input: Input, dt: number) {
   const mx = ca * fwd - sa * side, my = sa * fwd + ca * side;
   const tile = g.grid.tileAt(p.x, p.y);
   let speed = p.crouch ? SPEED.crouch : p.sprinting ? SPEED.sprint : SPEED.walk;
-  speed *= Math.max(0.45, TP[tile].speed) * def.weight * (p.reloadT > 0 ? 0.85 : 1) * (1 - p.ads * 0.4);
+  speed *= Math.max(0.45, 0.35 + 0.65 * TP[tile].speed) * def.weight * (p.reloadT > 0 ? 0.85 : 1) * (1 - p.ads * 0.4);
   const k = Math.min(1, (p.onGround ? 12 : 2) * dt);
   p.vx += (mx * speed - p.vx) * k;
   p.vy += (my * speed - p.vy) * k;

@@ -132,7 +132,7 @@ export class Game {
     this.rain = this.mission.rain;
     const s = world.anchors[this.mission.start];
     this.player = {
-      x: s.x, y: s.y, z: world.hf.ground(s.x, s.y), vz: 0, onGround: true, pitch: 0, ads: 0, kick: 0, r: 10, vx: 0, vy: 0, angle: this.mission.startAngle ?? -Math.PI / 2,
+      x: s.x, y: s.y, z: world.hf.ground(s.x, s.y), vz: 0, onGround: true, pitch: 0, ads: 0, kick: 0, r: 8, vx: 0, vy: 0, angle: this.mission.startAngle ?? -Math.PI / 2,
       hp: 100, maxHp: 100, armor: 0, crouch: false, sprinting: false, moving: 0,
       slot: 'side', side: null, main: null, mags: {},
       ammo: { '9mm': 0, '556': 0, '762': 0, '12g': 0, arrow: 0, rocket: 0 },

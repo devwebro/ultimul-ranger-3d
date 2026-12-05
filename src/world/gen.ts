@@ -608,7 +608,7 @@ export function generateWorld(seed = 7331): World {
       if (!kind || nearRoad(x, y)) continue;
       const jx = (hash2(x, y, seed + 301) - 0.5) * 12, jy = (hash2(x, y, seed + 302) - 0.5) * 12;
       const r = kind === 'palm' ? 38 + hash2(x, y, 303) * 18 : 40 + hash2(x, y, 304) * 40;
-      trees.push({ x: px(x) + jx, y: px(y) + jy, r, trunk: kind === 'palm' ? 7 : 10, kind, variant: Math.floor(hash2(x, y, 305) * 6), rot: hash2(x, y, 306) * Math.PI * 2 });
+      trees.push({ x: px(x) + jx, y: px(y) + jy, r, trunk: kind === 'palm' ? 5 : 6, kind, variant: Math.floor(hash2(x, y, 305) * 6), rot: hash2(x, y, 306) * Math.PI * 2 });
       treeAt[i] = trees.length;
     }
   }

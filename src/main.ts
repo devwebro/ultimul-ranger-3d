@@ -100,7 +100,10 @@ document.addEventListener('mousemove', (e) => {
 });
 canvas.addEventListener('mousedown', (e) => {
   sound.init();
-  if (mode === 'play' && !locked) lock();
+  if (mode === 'play' && !locked && document.pointerLockElement !== canvas) {
+    lock();
+    return;
+  }
   if (e.button === 0) {
     mouse.down = true;
     mouse.clicked = true;
@@ -168,7 +171,8 @@ function setMode(m: Mode) {
     $('pause').classList.remove('hidden');
   }
   if (m === 'end') $('end').classList.remove('hidden');
-  document.body.classList.toggle('playing', m === 'play' || m === 'pause' || m === 'end');
+  document.body.classList.toggle('playing', m === 'play');
+  document.body.classList.toggle('hud-on', m === 'play' || m === 'pause' || m === 'end');
   $('lockhint').classList.toggle('hidden', m !== 'play' || locked);
   held.clear();
   mouse.down = false;
